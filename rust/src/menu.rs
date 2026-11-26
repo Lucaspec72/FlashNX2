@@ -1591,8 +1591,8 @@ fn pad_values() -> std::vec::Vec<PadValue> {
 
 /// The layer tabs that carry a dot: the combo layers holding a key, so a
 /// layer in use shows from any tab.
-fn live_layers(player: u8) -> [bool; 5] {
-    let mut live = [false; 5];
+fn live_layers(player: u8) -> [bool; 6] {
+    let mut live = [false; 6];
     for (i, m) in keymap::SUBTAB_MODS.iter().enumerate().skip(1) {
         live[i] = keymap::combo_active_player(player, m);
     }
@@ -1634,7 +1634,14 @@ fn pad_help(selection: usize, values: &[PadValue], player: u8, layer: usize) -> 
         return u.help_key_keyboard.to_string();
     }
     if layer > 0 {
-        return u.help_pad_layer.replace("{}", keymap::SUBTAB_MODS[layer.min(keymap::SUBTAB_MODS.len() - 1)]);
+        let name = keymap::SUBTAB_MODS[layer.min(keymap::SUBTAB_MODS.len() - 1)];
+        // "Mouse" is not a button to hold: its layer follows the Switch 2
+        // pointer, so the held-button help would be nonsense here.
+        return if name == "Mouse" {
+            crate::loc::help_pad_layer_mouse().to_string()
+        } else {
+            u.help_pad_layer.replace("{}", name)
+        };
     }
     u.help_touches_edit.to_string()
 }

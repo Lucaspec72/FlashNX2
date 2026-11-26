@@ -4256,19 +4256,21 @@ pub extern "C" fn ruffle_keymap_lookup_player(player: c_int, name: *const c_char
     keymap::lookup_player(player as u8, button).unwrap_or(SK_NONE)
 }
 
-/// Map a C++ modifier code (1=ZL, 2=ZR, 3=L, 4=R) to its name, or "" if invalid.
+/// Map a C++ layer code (1=ZL, 2=ZR, 3=L, 4=R, 5=Mouse) to its name, or "" if
+/// invalid. 5 is FlashNX2 2.3.0's mouse-mode layer (no button to hold).
 fn combo_mod_name(code: c_int) -> &'static str {
     match code {
         1 => "ZL",
         2 => "ZR",
         3 => "L",
         4 => "R",
+        5 => "Mouse",
         _ => "",
     }
 }
 
 /// Combo-layer (issue #57, per-modifier) resolution: the key `name` sends while
-/// `mod_code` (1=ZL,2=ZR,3=L,4=R) is held on controller 1. `SK_NONE` = no override
+/// `mod_code` (1=ZL,2=ZR,3=L,4=R,5=Mouse-mode layer) is in force on controller 1. `SK_NONE` = no override
 /// for that button → C++ falls through to the base key.
 #[no_mangle]
 pub extern "C" fn ruffle_keymap_lookup_combo(mod_code: c_int, name: *const c_char) -> c_int {

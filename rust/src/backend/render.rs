@@ -365,7 +365,7 @@ pub(crate) struct PadView<'a> {
     /// Indexes `keymap::SUBTAB_MODS`: 0 is Normal.
     pub layer: usize,
     /// The combo layers that hold a key: their tab carries a dot.
-    pub live_layers: [bool; 5],
+    pub live_layers: [bool; 6],
     /// The sticks (left, right) whose four direction rows read as one value,
     /// the mouse cursor they move.
     pub stick_cursor: [bool; 2],
@@ -388,7 +388,7 @@ pub(crate) struct KeysView<'a> {
     pub player: u8,
     /// The editor's `live_layers`: its header's height depends on them, and
     /// the picker's header is the editor's.
-    pub live_layers: [bool; 5],
+    pub live_layers: [bool; 6],
     /// What the button sends now in that layer.
     pub current: &'a PadValue,
     /// Indexes `keymap::KEYBOARD`.
@@ -403,12 +403,12 @@ pub(crate) struct KeysView<'a> {
 /// What the editor's touch table holds after its rows (as many as the
 /// controller with the most, the empty ones for a smaller one): the player
 /// segments (one per player, issue #128), the controllers chip beside them,
-/// the five layer segments, then the controls on the picture (one per row, in
+/// the six layer segments, then the controls on the picture (one per row, in
 /// the drawn controller's order).
 pub(crate) const PAD_CELL_PLAYER: usize = crate::keymap::PAD_SLOTS_OTHERS.len();
 pub(crate) const PAD_CELL_PADS: usize = PAD_CELL_PLAYER + crate::keymap::MAX_PLAYERS as usize;
 pub(crate) const PAD_CELL_LAYER: usize = PAD_CELL_PADS + 1;
-pub(crate) const PAD_CELL_ICON: usize = PAD_CELL_LAYER + 5;
+pub(crate) const PAD_CELL_ICON: usize = PAD_CELL_LAYER + 6;
 
 /// The window: as wide as the screen less this margin, its content this far
 /// in, its header and footer bands, its title (Touches.dc.html).
@@ -425,9 +425,9 @@ const TOUCHES_QUIET: u32 = 0xFF_5A_6A_8F;
 /// The controls editor's two switches: the players, then the layers. The
 /// players in their short form (J1 to J4): four "Joueur N" did not fit beside
 /// the layers on the title's line (issue #128).
-fn pad_switch_labels() -> ([&'static str; crate::keymap::MAX_PLAYERS as usize], [&'static str; 5]) {
+fn pad_switch_labels() -> ([&'static str; crate::keymap::MAX_PLAYERS as usize], [&'static str; 6]) {
     let u = crate::loc_ui::ui();
-    ([u.p1, u.p2, u.p3, u.p4], [u.layer_normal, "ZL", "ZR", "L", "R"])
+    ([u.p1, u.p2, u.p3, u.p4], [u.layer_normal, "ZL", "ZR", "L", "R", crate::loc::layer_mouse_label()])
 }
 
 /// A player's name in full ("Joueur 3"), 1 to `MAX_PLAYERS`.
@@ -11253,7 +11253,7 @@ impl SwitchRenderBackend {
             sw_cy
         };
         cx += self.kit_button(cx, lay_cy, gpx, Btn::L, col::PILL_INK) + 8.0;
-        let layer_cells = self.pad_segments(cx, lay_cy, &layers, v.layer.min(4), &v.live_layers);
+        let layer_cells = self.pad_segments(cx, lay_cy, &layers, v.layer.min(layers.len() - 1), &v.live_layers);
         cx += lw + 8.0;
         self.kit_button(cx, lay_cy, gpx, Btn::R, col::PILL_INK);
         self.draw_overlay_rect(left, y + head_h - 6.0, inner_w, 1.0, col::LINE);
@@ -11734,7 +11734,7 @@ impl SwitchRenderBackend {
     /// when A opens a row's keys. The picker used to assume one row of
     /// switches under the title, and its hairline jumped 44 px whenever the
     /// editor needed two (every combo layer live, in Russian).
-    fn touches_head(&mut self, live_layers: &[bool; 5]) -> TouchesHead {
+    fn touches_head(&mut self, live_layers: &[bool; 6]) -> TouchesHead {
         let (players, layers) = pad_switch_labels();
         let vw = self.dimensions.width as f32;
         let vh = self.dimensions.height as f32;

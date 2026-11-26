@@ -2309,6 +2309,36 @@ pub fn help_gyro_side() -> &'static str {
     }
 }
 
+/// The controls editor's sixth layer tab (FlashNX2 2.3.0).
+pub fn layer_mouse_label() -> &'static str {
+    match current() {
+        Lang::Fr => "Souris",
+        Lang::Es => "Ratón",
+        Lang::Ru => "Мышь",
+        Lang::De => "Maus",
+        Lang::It => "Mouse",
+        Lang::Pt => "Mouse",
+        Lang::Zh => "鼠标",
+        Lang::Tr => "Fare",
+        _ => "Mouse",
+    }
+}
+
+/// Help under a row while the mouse-mode layer is open.
+pub fn help_pad_layer_mouse() -> &'static str {
+    match current() {
+        Lang::Fr => "Couche souris : ces touches remplacent les normales quand la manette sert de pointeur Switch 2.",
+        Lang::Es => "Capa ratón: estas teclas sustituyen a las normales cuando el mando se usa como puntero Switch 2.",
+        Lang::Ru => "Слой «Мышь»: эти клавиши заменяют обычные, когда контроллер работает как указатель Switch 2.",
+        Lang::De => "Maus-Ebene: Diese Tasten ersetzen die normalen, solange der Controller als Switch-2-Zeiger dient.",
+        Lang::It => "Livello mouse: questi tasti sostituiscono quelli normali quando il controller è usato come puntatore Switch 2.",
+        Lang::Pt => "Camada mouse: estas teclas substituem as normais quando o controle é usado como ponteiro Switch 2.",
+        Lang::Zh => "鼠标层：当手柄用作 Switch 2 指针时，这些按键会替代普通按键。",
+        Lang::Tr => "Fare katmanı: kumanda Switch 2 işaretçisi olarak kullanıldığında bu tuşlar normal tuşların yerini alır.",
+        _ => "Mouse layer: these keys replace the normal ones while the controller is being used as a Switch 2 pointer.",
+    }
+}
+
 /// The key-picker's fifth pill, and the help under it: a press-only action.
 pub fn key_recenter_gyro_label() -> &'static str {
     match current() {

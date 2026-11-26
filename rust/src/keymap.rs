@@ -49,12 +49,11 @@ pub struct Keymap {
     /// entry here falls through to its base binding while the modifier is held,
     /// so holding the modifier never breaks movement — only remapped buttons change.
     /// Combo layers (issue #57), ONE PER MODIFIER button. Outer key is the held
-    /// modifier ("ZL"/"ZR"/"L"/"R"); inner map is that modifier's button→key
-    /// bindings. A modifier with a non-empty layer is ACTIVE in-game: its button
-    /// becomes a modifier (its own base key muted), and holding it makes every
-    /// other button send that layer's key (falling through to the base key for
-    /// buttons the layer doesn't map). All four modifiers work independently, so
-    /// `L+A` and `R+A` can differ. `#[serde(default)]` keeps older keymaps loading.
+    /// modifier ("ZL"/"ZR"/"L"/"R"), or "Mouse" for FlashNX2 2.3.0's layer
+    /// (active while the Switch 2 pointer is in use, not while a button is held);
+    /// inner map is that layer's button→key bindings. A layer with a non-empty
+    /// map is ACTIVE in-game. All five work independently. `#[serde(default)]`
+    /// keeps older keymaps loading.
     #[serde(default)]
     pub combo_layers: BTreeMap<std::string::String, BTreeMap<std::string::String, std::string::String>>,
     /// Player 2 combo layers — the P2 counterpart of `combo_layers`.
@@ -338,7 +337,7 @@ fn keyboard_slot_for(i: usize, portrait: bool) -> Option<(u8, f32, f32)> {
 //
 // The keymap editor draws a CONTROLLER, not a scrolling list. The list showed
 // eight of twenty-five bindings at a time, so reading one keymap meant four
-// screens — times five combo layers, times two players. The pad shows all
+// screens — times six layers, times four players. The pad shows all
 // twenty-five at once, and answers "which one is ZL again?" by pointing at it.
 //
 // Same idea as `KEYBOARD` above: geometry in ABSTRACT UNITS, so one table
@@ -2574,14 +2573,17 @@ pub fn set_edit_player(player: u8) {
 static EDIT_SUBTAB: [std::sync::atomic::AtomicU8; MAX_PLAYERS as usize] =
     [const { std::sync::atomic::AtomicU8::new(0) }; MAX_PLAYERS as usize];
 
-/// Sub-tab index -> modifier name. Index 0 ("") = the NORMAL (base) tab.
-pub const SUBTAB_MODS: [&str; 5] = ["", "ZL", "ZR", "L", "R"];
+/// Sub-tab index -> modifier name. Index 0 ("") = the NORMAL (base) tab;
+/// 1..=4 = the ZL/ZR/L/R held-button combo layers (issue #57); 5 = "Mouse",
+/// FlashNX2 2.3.0's layer, active while the Switch 2 pointer is in use rather
+/// than while a button is held. All are ordinary name-keyed `combo_layers`.
+pub const SUBTAB_MODS: [&str; 6] = ["", "ZL", "ZR", "L", "R", "Mouse"];
 
 fn subtab_slot() -> usize {
     (edit_player().clamp(1, MAX_PLAYERS) - 1) as usize
 }
 
-/// Current sub-tab index (0..=4) for the edit player. 0 = NORMAL.
+/// Current sub-tab index (0..=5) for the edit player. 0 = NORMAL.
 pub fn edit_subtab_index() -> usize {
     EDIT_SUBTAB[subtab_slot()].load(std::sync::atomic::Ordering::Relaxed) as usize
 }

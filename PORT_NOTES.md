@@ -117,6 +117,17 @@ with an installed original FlashNX:
 - Nine-language labels are standalone functions in `loc.rs` matching `Lang`,
   so upstream's big `Strings` tables stay untouched.
 
+- **Mouse combo layer (5th layer)**: `SUBTAB_MODS` gains `"Mouse"` (index 5,
+  FFI mod code 5, C++ `CM_MOUSE`), stored in the ordinary name-keyed
+  `combo_layers["Mouse"]` so profiles/relay need no schema change. It has no
+  physical button to hold: C++ activates it for player 1 while
+  `nmouse_mode_active()` is true — a latch on a real pointer x/y change or
+  Nmouse `flags` bit 1 (sensor tracked), held for 3 s so button presses while
+  the controller is still don't drop the layer. It takes priority over held
+  ZL/ZR/L/R, mutes no button, and never applies to players 2-4. There is no
+  system API for "pointer controls enabled", so a plain USB mouse also latches
+  it; verify on console and refine with `hidGetNmouseTypeSet` if needed.
+
 ## Build status log
 
 - **FlashNX2.nro: BUILDS.** `cpp/FlashNX2.nro` (~32 MB) — full pipeline

@@ -325,7 +325,7 @@ extern "C" void ruffle_draw_zoom_overlay(void);
 extern "C" int  ruffle_keymap_lookup(const char* button_name);
 // Players 2 to 4 (issues #40, #128): the same, through that player's keymap.
 extern "C" int  ruffle_keymap_lookup_player(int player, const char* button_name);
-// Per-modifier combo layers (#57): mod_code 1=ZL 2=ZR 3=L 4=R.
+// Combo layers: mod_code 1=ZL 2=ZR 3=L 4=R 5=Mouse (pointer mode)
 extern "C" int  ruffle_keymap_lookup_combo(int mod_code, const char* button_name);
 extern "C" int  ruffle_keymap_lookup_combo_player(int player, int mod_code, const char* button_name);
 extern "C" int  ruffle_keymap_combo_active(int mod_code);    // 1 = that modifier has a layer
@@ -463,14 +463,16 @@ static constexpr size_t BINDINGS_COUNT = sizeof(BINDINGS) / sizeof(BINDINGS[0]);
 static constexpr int EXTRA_PLAYERS = 3;
 static int BINDINGS_PN_KEYS[EXTRA_PLAYERS][BINDINGS_COUNT];
 
-// Per-modifier combo layers (issue #57): FOUR independent modifiers (ZL/ZR/L/R),
-// each with its own button→key layer. Holding an active modifier makes every other
-// button send that modifier's key (SK_NONE = fall through to the base key, so a
-// held modifier never breaks unremapped buttons). All four work at once, so L+A
-// and R+A can differ. Index order matches COMBO_MODS below.
-enum { CM_ZL = 0, CM_ZR, CM_L, CM_R, CM_COUNT };
+// Combo layers (issue #57): four held-button modifiers (ZL/ZR/L/R), each with
+// its own button→key layer, plus FlashNX2 2.3.0's "Mouse" layer, which follows
+// the Switch 2 pointer instead of a button. A layer with a binding is loaded
+// for every player, but Mouse is only ever in force for P1, whose controller
+// owns the pointer. SK_NONE = fall through to the base key. Index order matches
+// the FFI mod codes (m+1), so CM_MOUSE -> code 5 -> keymap layer "Mouse".
+enum { CM_ZL = 0, CM_ZR, CM_L, CM_R, CM_MOUSE, CM_COUNT };
 static const u64 COMBO_MOD_MASKS[CM_COUNT] = {
     HidNpadButton_ZL, HidNpadButton_ZR, HidNpadButton_L, HidNpadButton_R,
+    0, // Mouse: no button to hold, and no button to mute
 };
 static int  BINDINGS_COMBO_KEYS[CM_COUNT][BINDINGS_COUNT];    // P1 layers
 static int  BINDINGS_COMBO_PN_KEYS[EXTRA_PLAYERS][CM_COUNT][BINDINGS_COUNT]; // P2-P4 layers
@@ -732,7 +734,7 @@ static void populate_bindings_from_keymap(void) {
         for (int p = 0; p < EXTRA_PLAYERS; ++p) {
             BINDINGS_PN_KEYS[p][i] = ruffle_keymap_lookup_player(p + 2, BINDINGS[i].name); // #40, #128
         }
-        // Per-modifier combo layers (#57): mod_code = m+1 (1=ZL..4=R).
+        // Combo layers (#57 + FlashNX2 2.3.0): mod_code = m+1 (1=ZL..4=R, 5=Mouse).
         for (int m = 0; m < CM_COUNT; ++m) {
             BINDINGS_COMBO_KEYS[m][i] = ruffle_keymap_lookup_combo(m + 1, BINDINGS[i].name);
             for (int p = 0; p < EXTRA_PLAYERS; ++p) {
@@ -1275,6 +1277,16 @@ static u64 g_nmouse_last_sample = 0;
 // Clicks come ONLY from a real USB mouse; Joy-Con buttons stay keymap-driven.
 static u64 g_nmouse_btn_sample = 0;
 static u32 g_nmouse_buttons = 0;
+// "Mouse mode" for the fifth combo layer: libounce has no system call for it,
+// so latch real pointer activity (a move, or a sample whose sensor tracked)
+// for a few seconds. That keeps the layer on while a button is held still.
+static u64 g_nmouse_last_move_tick = 0;
+static constexpr u64 NMOUSE_MODE_HOLD_NS = 3000000000ull;
+
+static bool nmouse_mode_active() {
+    return g_nmouse_available && g_nmouse_have_handle && g_nmouse_last_move_tick != 0
+        && armTicksToNs(armGetSystemTick() - g_nmouse_last_move_tick) < NMOUSE_MODE_HOLD_NS;
+}
 // The pointer's last absolute position: a fresh sample with the SAME position
 // must not overwrite the sticks' or the gyroscope's cursor motion.
 static bool g_nmouse_have_pos = false;
@@ -1367,6 +1379,12 @@ static bool nmouse_cursor(float& cx, float& cy) {
     // ONLY a real pointer move places the cursor — never a button edge.
     const bool pos_changed = !g_nmouse_have_pos
                           || st[0].x != g_nmouse_last_x || st[0].y != g_nmouse_last_y;
+    // flags bit 1 is clear when the sensor did not track movement; bit 0 is a
+    // pointer policy and is not a mode. The FIRST sample is not movement (an
+    // idle controller on a rail still reports a position), so require either
+    // a real x/y change or an explicit tracking flag.
+    if ((g_nmouse_have_pos && pos_changed) || (st[0].flags & BIT(1)))
+        g_nmouse_last_move_tick = armGetSystemTick();
     g_nmouse_last_x = st[0].x;
     g_nmouse_last_y = st[0].y;
     g_nmouse_have_pos = true;
@@ -3102,16 +3120,17 @@ static void worker_entry(void* arg) {
         // Keyboard-style buttons via edge detection. A button bound to a mouse
         // pseudo-code clicks at the cursor instead of sending a key event.
         //
-        // Combo layers (issue #57, per-modifier): each ACTIVE modifier (ZL/ZR/L/R
-        // with a layer) is a dedicated modifier -> its own key is muted. The
-        // currently-HELD active modifier (priority ZL>ZR>L>R) makes every other
-        // button send THAT layer's key, falling through to the base key when the
-        // layer doesn't map it. The key is chosen at PRESS time (g_p1_down_key) so
-        // the key-up matches even if the modifier is released first.
+        // Combo layers (issue #57): each ACTIVE held modifier (ZL/ZR/L/R) mutes
+        // its own button and, while held, makes every other button send that
+        // layer's key (priority ZL>ZR>L>R). FlashNX2 2.3.0's "Mouse" layer has
+        // no button: it takes priority while the Switch 2 pointer is active.
+        // SK_NONE falls through to the base key. The key is chosen at PRESS time
+        // (g_p1_down_key) so the key-up matches even if the mode changed first.
         u64 p1_mod_buttons = 0; // all active-modifier buttons (always muted)
-        int p1_active_mod = -1; // held active modifier whose layer applies
+        int p1_active_mod = -1; // layer whose keys apply
+        if (g_combo_active[CM_MOUSE] && nmouse_mode_active()) p1_active_mod = CM_MOUSE;
         for (int m = 0; m < CM_COUNT; ++m) {
-            if (!g_combo_active[m]) continue;
+            if (!g_combo_active[m] || m == CM_MOUSE) continue;
             p1_mod_buttons |= COMBO_MOD_MASKS[m];
             if (p1_active_mod < 0 && (kHeld & COMBO_MOD_MASKS[m])) p1_active_mod = m;
         }
@@ -3164,7 +3183,8 @@ static void worker_entry(void* arg) {
             u64 pn_mod_buttons = 0;
             int pn_active_mod = -1;
             for (int m = 0; m < CM_COUNT; ++m) {
-                if (!g_combo_active_pn[p][m]) continue;
+                // The pointer belongs to player 1; P2-P4 never enter Mouse mode.
+                if (!g_combo_active_pn[p][m] || m == CM_MOUSE) continue;
                 pn_mod_buttons |= COMBO_MOD_MASKS[m];
                 if (pn_active_mod < 0 && (kHeldP[p] & COMBO_MOD_MASKS[m])) pn_active_mod = m;
             }

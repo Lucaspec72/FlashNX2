@@ -20,6 +20,8 @@ button of your choosing.
 - **"Recenter gyro"** as a bindable action in TOUCHES: puts the cursor in the
   centre of the screen and re-anchors the aim (Pointer) or level (Marble)
   there.
+- **A "Mouse" controls layer**: keys that apply while the Switch 2 pointer is
+  in use, so controller buttons can do something different in mouse mode.
 
 ## v2.1.0 (2026-11-11)
 
