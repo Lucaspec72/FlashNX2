@@ -259,11 +259,12 @@ pub const KEYBOARD: &[(&str, u8, f32, f32)] = &[
     ("Control", 5, 0.0, 1.5), ("Alt", 5, 1.5, 1.5), ("Space", 5, 3.0, 6.5),
     ("Left", 5, 12.0, 1.0), ("Down", 5, 13.0, 1.0), ("Right", 5, 14.0, 1.0),
     // Row 6: what is not a key, in a band of its own under the board (drawn as
-    // pills with icons): nothing, the two mouse buttons, the console keyboard.
-    // Four equal slots across the whole width, so Down from anywhere on the
-    // board lands on the one under it.
-    ("(none)", 6, 0.0, 4.7), ("Left click", 6, 5.1, 4.7), ("Right click", 6, 10.2, 4.7),
-    ("Keyboard", 6, 15.3, 4.7),
+    // pills with icons): nothing, the two mouse buttons, the gyroscope's
+    // recenter action (FlashNX2 2.3.0), the console keyboard. Five equal slots
+    // across the whole width, so Down from anywhere on the board lands on the
+    // one under it.
+    ("(none)", 6, 0.0, 3.7), ("Left click", 6, 3.85, 3.7), ("Right click", 6, 7.7, 3.7),
+    ("Recenter gyro", 6, 11.55, 3.7), ("Keyboard", 6, 15.4, 3.7),
 ];
 
 /// Total width of the keyboard in units (max `x + w`) — the renderer scales to it.
@@ -2738,6 +2739,8 @@ pub fn flash_key_display(name: &str) -> std::borrow::Cow<'_, str> {
         "Left click" => lc.flash_mouse_left,
         "Right click" => lc.flash_mouse_right,
         "Keyboard" => lc.flash_keyboard,
+        // FlashNX2 2.3.0: press-only gyroscope re-anchor, named in the UI.
+        "Recenter gyro" => crate::loc::key_recenter_gyro_label(),
         // Back-compat: pre-v1.4.0 keymaps stored the clicks in French. Kept so a
         // hand-edited / not-yet-migrated value still gets a translated label.
         "Clic gauche" => lc.flash_mouse_left,
@@ -2820,6 +2823,8 @@ fn flash_key_name_to_sk(name: &str) -> core::ffi::c_int {
         "Right click" => crate::SK_MOUSE_RIGHT,
         // Opens the console keyboard by hand.
         "Keyboard" => crate::SK_KEYBOARD,
+        // FlashNX2 2.3.0: re-anchor the gyroscope's aim / level at the cursor.
+        "Recenter gyro" => crate::SK_GYRO_RECENTER,
         // Back-compat: pre-v1.4.0 keymaps stored these in French. Accepted so
         // existing files keep resolving even before they're rewritten in English.
         "Clic gauche" => crate::SK_MOUSE_LEFT,

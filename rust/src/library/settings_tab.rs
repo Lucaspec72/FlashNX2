@@ -86,7 +86,7 @@ const LIBRARY_ROWS: &[&str] = &["VUE", "DOSSIER", "JAQUETTES", "SONS"];
 // The game defaults in the order of the pause and of a game's options (the
 // controls, the picture as their ÉCRAN page lists it, the performance).
 const DEFAULTS_ROWS: &[&str] =
-    &["TOUCHES", "VITESSE", "AFFICHAGE", "ROTATION", "ZOOM", "PIXELS", "FILTRE", "FPS", "OVERCLOCK"];
+    &["TOUCHES", "GYRO", "VITESSE", "AFFICHAGE", "ROTATION", "ZOOM", "PIXELS", "FILTRE", "FPS", "OVERCLOCK"];
 const PROFILE_ROWS: &[&str] = &["PSEUDO"];
 const HELP_ROWS: &[&str] = &["BUG", "IDEE"];
 const ABOUT_ROWS: &[&str] = &["MAJ"];
@@ -418,6 +418,8 @@ fn default_value(key: &str) -> u16 {
         "FILTRE" => l::default_screen_filter() as u16,
         "OVERCLOCK" => POWER_ORDER.iter().position(|m| *m == l::default_power_mode()).unwrap_or(0) as u16,
         "ZOOM" => l::default_zoom(),
+        // FlashNX2 2.3.0: which Joy-Con of a pair drives the gyroscope.
+        "GYRO" => l::gyro_side() as u16,
         // C++ owns the live value, which out of a game IS the global default.
         "VITESSE" => unsafe { ruffle_cursor_speed_index() }.max(0) as u16,
         _ => 0,
@@ -437,6 +439,7 @@ pub(crate) fn armed_next(section: SetSection, row: usize, cur: u16, dir: i32) ->
         (SetSection::Defaults, "FILTRE") => keymap::SCREEN_FILTER_COUNT,
         (SetSection::Defaults, "OVERCLOCK") => POWER_ORDER.len() as u8,
         (SetSection::Defaults, "VITESSE") => crate::loc::CURSOR_SPEED_X10.len() as u8,
+        (SetSection::Defaults, "GYRO") => 2, // right / left Joy-Con
         (SetSection::Defaults, "ZOOM") => return crate::loc::zoom_preset_step(cur, dir),
         _ => return cur,
     };
@@ -456,6 +459,7 @@ pub(crate) fn write_armed(section: SetSection, row: usize, v: u16) {
         // spent entirely on drawing a menu.
         (SetSection::Defaults, "OVERCLOCK") => l::set_default_power_mode(POWER_ORDER[(i as usize).min(POWER_ORDER.len() - 1)]),
         (SetSection::Defaults, "ZOOM") => l::set_default_zoom(v),
+        (SetSection::Defaults, "GYRO") => l::set_gyro_side(i),
         // C++ owns the live value and its file, and knows on its own that out
         // of a game this sets the global default.
         (SetSection::Defaults, "VITESSE") => {
@@ -1184,9 +1188,13 @@ fn defaults_pane(
     let n_speeds = l::CURSOR_SPEED_X10.len();
     let speed_idx = (value("VITESSE") as usize).min(n_speeds.saturating_sub(1));
     let speed = l::speed_label(speed_idx as i32);
+    let gyro_side_opts = [l::gyro_side_label(0), l::gyro_side_label(1)];
     // In the order of `DEFAULTS_ROWS`, which the cursor and the help read.
     let rows = [
         Row::new(Icon::Gamepad, lc.keys_title).opens(),
+        Row::new(Icon::Compass, l::gyro_side_row_label())
+            .choice(&gyro_side_opts, value("GYRO") as usize)
+            .armed_if(is_armed("GYRO")),
         Row::new(Icon::Pointer, lc.set_cursor_speed)
             .cycle(&speed)
             .ends(speed_idx == 0, speed_idx + 1 >= n_speeds)
@@ -1237,6 +1245,7 @@ fn defaults_pane(
             }
         }
         Some("FPS") => u.help_fps,
+        Some("GYRO") => l::help_gyro_side(),
         Some("TOUCHES") => {
             // A game's own controls, in the words of the menus that set them,
             // joined so the path does not break around its arrows.

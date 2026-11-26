@@ -2,6 +2,24 @@
 
 Homebrew Flash player for Nintendo Switch (`.nro`), powered by [Ruffle](https://github.com/ruffle-rs/ruffle).
 
+## v2.3.0 (2026-11-26) — FlashNX2
+
+Unofficial Switch 2 port: the Switch 2 mouse can now point, a pair of Joy-Con
+can be aimed with either controller, and the gyroscope can be recentered from a
+button of your choosing.
+
+### Added
+
+- **Switch 2 mouse pointer**: libounce's native Nmouse service (Joy-Con pointer
+  and USB mice) moves the Flash cursor, with its left/right buttons as clicks.
+  It works alongside the sticks, the touchscreen and the gyroscope; nothing
+  changes on a console with no pointer device.
+- **Gyro Joy-Con choice** in RÉGLAGES > GYRO: right (the default) or left.
+  Applies to a pair of Joy-Con and to a lone Joy-Con; handheld and Pro
+  Controller are unaffected.
+- **"Recenter gyro"** as a bindable action in TOUCHES: puts the aim (Pointer)
+  or the level (Marble) back where the cursor is.
+
 ## v2.1.0 (2026-11-11)
 
 FlashNX now draws games in 1080p on a TV, plays Super Mario Bros. Crossover with its music, runs Happy Wheels and games that draw their scene into an image much faster, and fixes several games that froze or lost their text.

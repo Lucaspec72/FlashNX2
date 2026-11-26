@@ -2204,6 +2204,18 @@ static DEFAULT_PIXEL_FILTER: AtomicU8 = AtomicU8::new(0);
 static DEFAULT_POWER_MODE: AtomicU8 = AtomicU8::new(crate::keymap::POWER_AUTO);
 static DEFAULT_ROTATION: AtomicU8 = AtomicU8::new(0);
 static DEFAULT_ZOOM: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new(100);
+/// FlashNX2 2.3.0: which Joy-Con of a pair the gyroscope reads. 0 = right
+/// (upstream's choice, kept as the default), 1 = left. Global like the other
+/// RÉGLAGES defaults; read by C++ through `ruffle_gyro_side` every frame.
+static GYRO_SIDE: AtomicU8 = AtomicU8::new(0);
+
+pub fn gyro_side() -> u8 {
+    GYRO_SIDE.load(Ordering::Relaxed)
+}
+
+pub fn set_gyro_side(v: u8) {
+    GYRO_SIDE.store(v.min(1), Ordering::Relaxed);
+}
 
 /// JOUER tab layout: 0 = cover grid (the default since v1.2.0), 1 = title list
 /// with the selected game's cover beside it (issue #52), 2 = covers scrolling
@@ -2245,6 +2257,84 @@ pub fn gyro_mode_label(mode: u8) -> &'static str {
         // Its own short word: the overclock's "Inactivo" folded the choice
         // in Spanish, Italian and Portuguese.
         _ => crate::loc_ui::ui().gyro_off,
+    }
+}
+
+// ── FlashNX2 2.3.0 additions ───────────────────────────────────────────────
+// Standalone, matched on the language enum: the nine big string tables above
+// stay byte-for-byte upstream, so a conflict is far less likely when upstream
+// adds its own strings. The new words are short and fit the existing buttons.
+
+/// RÉGLAGES > GYRO: the row's name, its two choices and its help text.
+pub fn gyro_side_row_label() -> &'static str {
+    match current() {
+        Lang::Fr => "Manette du gyroscope",
+        Lang::Es => "Mando del giroscopio",
+        Lang::Ru => "Контроллер гироскопа",
+        Lang::De => "Gyroskop-Controller",
+        Lang::It => "Controller del giroscopio",
+        Lang::Pt => "Controle do giroscópio",
+        Lang::Zh => "陀螺仪手柄",
+        Lang::Tr => "Jiroskop kumandası",
+        _ => "Gyro controller",
+    }
+}
+
+pub fn gyro_side_label(side: u8) -> &'static str {
+    let left = side == 1;
+    match current() {
+        Lang::Fr => if left { "Gauche" } else { "Droite" },
+        Lang::Es => if left { "Izquierda" } else { "Derecha" },
+        Lang::Ru => if left { "Левый" } else { "Правый" },
+        Lang::De => if left { "Links" } else { "Rechts" },
+        Lang::It => if left { "Sinistro" } else { "Destro" },
+        Lang::Pt => if left { "Esquerdo" } else { "Direito" },
+        Lang::Zh => if left { "左" } else { "右" },
+        Lang::Tr => if left { "Sol" } else { "Sağ" },
+        _ => if left { "Left" } else { "Right" },
+    }
+}
+
+pub fn help_gyro_side() -> &'static str {
+    match current() {
+        Lang::Fr => "Pour une paire de Joy-Con : quel gyroscope suit le curseur. Sans effet avec une seule manette.",
+        Lang::Es => "Con un par de Joy-Con: qué giroscopio mueve el cursor. Sin efecto con un solo mando.",
+        Lang::Ru => "Для пары Joy-Con: какой гироскоп двигает курсор. Не действует с одним контроллером.",
+        Lang::De => "Bei zwei Joy-Con: welches Gyroskop den Cursor bewegt. Ohne Wirkung bei einer einzelnen Controller.",
+        Lang::It => "Con una coppia di Joy-Con: quale giroscopio muove il cursore. Nessun effetto con un solo controller.",
+        Lang::Pt => "Com um par de Joy-Con: qual giroscópio move o cursor. Sem efeito com um controle só.",
+        Lang::Zh => "使用一对 Joy-Con 时：选择哪个陀螺仪控制光标。单个控制器时无效。",
+        Lang::Tr => "Bir çift Joy-Con ile: imleci hangi jiroskop hareket ettirir. Tek kumandayla etkisi yoktur.",
+        _ => "With a pair of Joy-Con: which gyroscope drives the cursor. No effect with a single controller.",
+    }
+}
+
+/// The key-picker's fifth pill, and the help under it: a press-only action.
+pub fn key_recenter_gyro_label() -> &'static str {
+    match current() {
+        Lang::Fr => "Recentrer le gyro",
+        Lang::Es => "Centrar giroscopio",
+        Lang::Ru => "Центр гироскопа",
+        Lang::De => "Gyro zentrieren",
+        Lang::It => "Centra giroscopio",
+        Lang::Pt => "Centralizar giro",
+        Lang::Zh => "重置陀螺仪",
+        Lang::Tr => "Jiroskopu ortala",
+        _ => "Recenter gyro",
+    }
+}
+
+pub fn help_key_recenter_gyro() -> &'static str {
+    match current() {
+        Lang::Fr => "Remet la visée ou le niveau du gyroscope là où se trouve le curseur.",
+        Lang::Es => "Devuelve la puntería o el nivel del giroscopio a donde está el cursor.",
+        Lang::Ru => "Возвращает прицел или уровень гироскопа к текущему положению курсора.",
+        Lang::De => "Setzt Zielrichtung oder Neigung des Gyroskops auf die Cursorposition zurück.",
+        Lang::It => "Riporta mira o livello del giroscopio dove si trova il cursore.",
+        Lang::Pt => "Volta a mira ou o nível do giroscópio para onde está o cursor.",
+        Lang::Zh => "将陀螺仪的瞄准或水平基准重置到光标当前位置。",
+        Lang::Tr => "Jiroskopun nişanını veya seviyesini imlecin bulunduğu yere geri getirir.",
+        _ => "Puts the gyroscope's aim or level back where the cursor is.",
     }
 }
 
@@ -2614,7 +2704,7 @@ fn parse_u16_setting(json: &str, key: &str, lo: u16, hi: u16) -> Option<u16> {
 fn write_settings(lang: Lang, covers: bool) -> bool {
     let path = settings_write_path();
     let json = std::format!(
-        "{{\n    \"language\": \"{}\",\n    \"covers_online\": {},\n    \"display_mode\": {},\n    \"rotation\": {},\n    \"zoom\": {},\n    \"pixel_filter\": {},\n    \"screen_filter\": {},\n    \"overclock\": {},\n    \"fps_counter\": {},\n    \"home_view\": {},\n    \"ui_sounds\": {}\n}}\n",
+        "{{\n    \"language\": \"{}\",\n    \"covers_online\": {},\n    \"display_mode\": {},\n    \"rotation\": {},\n    \"zoom\": {},\n    \"pixel_filter\": {},\n    \"screen_filter\": {},\n    \"overclock\": {},\n    \"fps_counter\": {},\n    \"home_view\": {},\n    \"ui_sounds\": {},\n    \"gyro_side\": {}\n}}\n",
         lang.code(),
         covers,
         default_display_mode(),
@@ -2626,6 +2716,7 @@ fn write_settings(lang: Lang, covers: bool) -> bool {
         default_fps_counter(),
         home_view(),
         ui_sounds() as u8,
+        gyro_side(),
     );
     match File::create(&path) {
         Ok(mut f) => {
@@ -2707,6 +2798,9 @@ pub fn init() {
             }
             if let Some(v) = parse_u8_setting(&txt, "ui_sounds", 2) {
                 set_ui_sounds(v == 1);
+            }
+            if let Some(v) = parse_u8_setting(&txt, "gyro_side", 2) {
+                set_gyro_side(v);
             }
             if let Some(lang) = parse_language(&txt) {
                 set(lang);

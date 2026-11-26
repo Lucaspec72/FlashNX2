@@ -11673,7 +11673,7 @@ impl SwitchRenderBackend {
     /// The width `pad_key` takes for `name` in `max_w`, without drawing it.
     fn pad_key_width(&mut self, max_w: f32, row_h: f32, name: &str, px: f32) -> f32 {
         let label = crate::keymap::flash_key_display(name);
-        if matches!(name, "Left click" | "Right click" | "Clic gauche" | "Clic droit" | "Keyboard") {
+        if matches!(name, "Left click" | "Right click" | "Clic gauche" | "Clic droit" | "Keyboard" | "Recenter gyro") {
             let isz = (px + 1.0).round();
             let t = self.kit_fit(&label, px, (max_w - isz - 7.0).max(0.0));
             isz + 7.0 + self.kit_measure(&t, px)
@@ -11693,6 +11693,7 @@ impl SwitchRenderBackend {
         let icon = match name {
             "Left click" | "Right click" | "Clic gauche" | "Clic droit" => Some(Icon::Mouse),
             "Keyboard" => Some(Icon::Keyboard),
+            "Recenter gyro" => Some(Icon::Compass),
             _ => None,
         };
         match icon {
@@ -12140,6 +12141,7 @@ impl SwitchRenderBackend {
                     "(none)" => u.help_key_none,
                     "Keyboard" => u.help_key_keyboard,
                     "Left click" | "Right click" => u.help_key_click,
+                    "Recenter gyro" => crate::loc::help_key_recenter_gyro(),
                     _ => "",
                 };
                 if !help.is_empty() {
@@ -12194,6 +12196,7 @@ impl SwitchRenderBackend {
             "(none)" => (std::borrow::Cow::Borrowed(u.key_none), Some(Icon::Close)),
             "Left click" | "Right click" => (crate::keymap::keyboard_label(name), Some(Icon::Mouse)),
             "Keyboard" => (crate::keymap::keyboard_label(name), Some(Icon::Keyboard)),
+            "Recenter gyro" => (crate::keymap::keyboard_label(name), Some(Icon::Compass)),
             _ => (crate::keymap::keyboard_label(name), None),
         };
         let big = (h * 0.36).clamp(10.0, 17.0);
@@ -12267,7 +12270,7 @@ impl SwitchRenderBackend {
         match value {
             PadValue::Key(k) | PadValue::Inherited(Some(k)) => {
                 let label = crate::keymap::flash_key_display(k);
-                let icon = matches!(k.as_str(), "Left click" | "Right click" | "Clic gauche" | "Clic droit" | "Keyboard");
+                let icon = matches!(k.as_str(), "Left click" | "Right click" | "Clic gauche" | "Clic droit" | "Keyboard" | "Recenter gyro");
                 let lw = self.kit_measure(&label, px);
                 if icon {
                     (px + 1.0).round() + 7.0 + lw

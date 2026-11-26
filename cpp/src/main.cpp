@@ -335,6 +335,7 @@ extern "C" int  ruffle_keymap_combo_active_player(int player, int mod_code);
 extern "C" void ruffle_set_stick_cursor(int on);
 extern "C" int  ruffle_keymap_cursor_speed(void);          // per-game speed, -1 = unset
 extern "C" int  ruffle_gyro_mode(void);                    // per-game gyroscope cursor mode (#119)
+extern "C" int  ruffle_gyro_side(void);                    // 0 = right Joy-Con, 1 = left (FlashNX2 2.3.0)
 extern "C" void ruffle_keymap_set_cursor_speed(int idx);   // persist per-game speed
 extern "C" void ruffle_touches_open(void);
 extern "C" void ruffle_touches_close(void);
@@ -394,6 +395,9 @@ enum SwitchKey {
     // Opens the console keyboard, for the games whose text box Ruffle does not
     // track as focused and which therefore never raise it on their own.
     SK_KEYBOARD    = 91,
+    // Re-anchors the gyroscope's aim/tilt at the cursor's current place.
+    // A pseudo-action, like the mouse clicks: no Flash key event is sent.
+    SK_GYRO_RECENTER = 92,
 };
 
 // Joycon → key mapping is now driven by the user-editable keymap on SD:
@@ -959,12 +963,14 @@ static const char* app_file_path(const char* name) {
 // ─── Gyroscope cursor (#119) ────────────────────────────────────────────────
 // Moving the controller moves the cursor, on top of the sticks, in the mode the
 // game's TOUCHES panel picks (`ruffle_gyro_mode`). A stick or a touch moves the
-// cursor as usual and the gyroscope carries on from there, so no button is
-// taken for recentring. Sensor: the handheld console, a Pro Controller, or the
-// RIGHT Joy-Con of a pair; every new sample is used exactly once, with its own
-// interval, so nothing depends on the frame rate. 30 degrees cross the game's
-// whole width. The per-game cursor speed is the sticks' alone: scaled by it, a
-// game set to x5 for its stick crossed the screen in 9 degrees (2026-10-08).
+// cursor as usual and the gyroscope carries on from there. A button bound to
+// "Recenter gyro" in TOUCHES puts the aim / the level back where the cursor
+// sits. Sensor: the handheld console, a Pro Controller, either Joy-Con of a
+// pair (RÉGLAGES > GYRO picks right or left), or a lone Joy-Con; every new
+// sample is used exactly once, with its own interval, so nothing depends on
+// the frame rate. 30 degrees cross the game's whole width. The per-game
+// cursor speed is the sticks' alone: scaled by it, a game set to x5 for its
+// stick crossed the screen in 9 degrees (2026-10-08).
 //
 // POINTER, like a Wii remote: the cursor goes where the controller points,
 // from the rotation. It keeps an aim point that may go half a screen past the
@@ -988,6 +994,7 @@ enum { GYRO_OFF = 0, GYRO_MARBLE = 1, GYRO_POINTER = 2 };  // keymap::GYRO_*
 static HidSixAxisSensorHandle g_gyro_handles[2];
 static int g_gyro_handle_count = 0;
 static u32 g_gyro_style = 0;
+static u32 g_gyro_npad_id = 0;
 static u64 g_gyro_last_sample = 0;
 static u64 g_gyro_last_tick = 0;
 // Gravity in controller axes (G), smoothed over about 0.1 s.
@@ -1048,6 +1055,7 @@ static void gyro_stop() {
     for (int i = 0; i < g_gyro_handle_count; ++i) hidStopSixAxisSensor(g_gyro_handles[i]);
     g_gyro_handle_count = 0;
     g_gyro_style = 0;
+    g_gyro_npad_id = 0;
     g_gyro_last_sample = 0;
     g_grav_valid = false;
     g_aim_valid = false;
@@ -1055,26 +1063,47 @@ static void gyro_stop() {
     g_tilt_anchor_valid = false;
 }
 
-static void gyro_acquire(u32 style) {
+// "Recenter gyro" (FlashNX2 2.3.0): the hardware has no recenter call, so put
+// the software anchors back where the cursor is. POINTER re-aims there on the
+// next frame, MARBLE takes the current tilt as level; the sample gap also
+// re-seeds gravity so a hand jolt at the press does not tip the board.
+static void gyro_recenter() {
+    g_aim_valid = false;
+    g_tilt_anchor_valid = false;
+    g_down_valid = false;
+    g_down_n = 0;
+    g_gyro_last_sample = 0;
+    std::printf("gyro: recentered\n");
+    std::fflush(stdout);
+}
+
+static void gyro_acquire(u32 style, u32 npad_id) {
     gyro_stop();
     Result rc = MAKERESULT(Module_Libnx, LibnxError_NotFound);
     if (style & HidNpadStyleTag_NpadHandheld) {
         rc = hidGetSixAxisSensorHandles(&g_gyro_handles[0], 1, HidNpadIdType_Handheld, HidNpadStyleTag_NpadHandheld);
         if (R_SUCCEEDED(rc)) g_gyro_handle_count = 1;
     } else if (style & HidNpadStyleTag_NpadFullKey) {
-        rc = hidGetSixAxisSensorHandles(&g_gyro_handles[0], 1, HidNpadIdType_No1, HidNpadStyleTag_NpadFullKey);
+        rc = hidGetSixAxisSensorHandles(&g_gyro_handles[0], 1, (HidNpadIdType)npad_id, HidNpadStyleTag_NpadFullKey);
         if (R_SUCCEEDED(rc)) g_gyro_handle_count = 1;
     } else if (style & HidNpadStyleTag_NpadJoyDual) {
-        // [0] = left, [1] = right: the right one aims, like a mouse hand.
-        rc = hidGetSixAxisSensorHandles(&g_gyro_handles[0], 2, HidNpadIdType_No1, HidNpadStyleTag_NpadJoyDual);
+        // [0] = left, [1] = right: RÉGLAGES > GYRO picks which one to read.
+        rc = hidGetSixAxisSensorHandles(&g_gyro_handles[0], 2, (HidNpadIdType)npad_id, HidNpadStyleTag_NpadJoyDual);
         if (R_SUCCEEDED(rc)) g_gyro_handle_count = 2;
+    } else if (style & (HidNpadStyleTag_NpadJoyLeft | HidNpadStyleTag_NpadJoyRight)) {
+        // A single Joy-Con has an IMU too; ask for the style it actually has.
+        const HidNpadStyleTag tag = (style & HidNpadStyleTag_NpadJoyLeft)
+            ? HidNpadStyleTag_NpadJoyLeft : HidNpadStyleTag_NpadJoyRight;
+        rc = hidGetSixAxisSensorHandles(&g_gyro_handles[0], 1, (HidNpadIdType)npad_id, tag);
+        if (R_SUCCEEDED(rc)) g_gyro_handle_count = 1;
     }
     for (int i = 0; i < g_gyro_handle_count; ++i) hidStartSixAxisSensor(g_gyro_handles[i]);
     // Recorded even on failure, so an unsupported style is not retried (and
     // logged) every frame.
     g_gyro_style = style;
-    std::printf("gyro: controller style 0x%x -> %d sensor(s), rc=0x%x\n",
-                (unsigned)style, g_gyro_handle_count, (unsigned)rc);
+    g_gyro_npad_id = npad_id;
+    std::printf("gyro: controller style 0x%x (pad %u) -> %d sensor(s), rc=0x%x\n",
+                (unsigned)style, (unsigned)npad_id, g_gyro_handle_count, (unsigned)rc);
     std::fflush(stdout);
 }
 
@@ -1091,14 +1120,27 @@ static int gyro_cursor_delta(float* dx, float* dy) {
     // The controller in the hand first: a detached one (player 1) before the
     // console, so a Joy-Con taken off to aim is the one read even while the
     // other stays on its rail as the handheld controller.
+    // RÉGLAGES > GYRO (FlashNX2 2.3.0) picks the Joy-Con of a pair: 0 right
+    // (the default), 1 left. For a lone Joy-Con it picks which pad's IMU to
+    // look at, so a left Joy-Con held alone still aims when LEFT is selected.
+    const bool want_left = ruffle_gyro_side() == 1;
     u32 style = hidGetNpadStyleSet(HidNpadIdType_No1);
-    if (!style) style = hidGetNpadStyleSet(HidNpadIdType_Handheld);
-    if (style != g_gyro_style) gyro_acquire(style);
+    u32 npad_id = HidNpadIdType_No1;
+    const u32 lone = HidNpadStyleTag_NpadJoyLeft | HidNpadStyleTag_NpadJoyRight;
+    const u32 other_ok = lone | HidNpadStyleTag_NpadJoyDual
+                       | HidNpadStyleTag_NpadFullKey | HidNpadStyleTag_NpadHandheld;
+    if (want_left ? (style & (HidNpadStyleTag_NpadJoyRight | HidNpadStyleTag_NpadFullKey))
+                  : (style & HidNpadStyleTag_NpadJoyLeft)) {
+        const u32 other = hidGetNpadStyleSet(HidNpadIdType_No2);
+        if (other & other_ok) { style = other; npad_id = HidNpadIdType_No2; }
+    }
+    if (!style) { style = hidGetNpadStyleSet(HidNpadIdType_Handheld); npad_id = HidNpadIdType_Handheld; }
+    if (style != g_gyro_style || npad_id != g_gyro_npad_id) gyro_acquire(style, npad_id);
     if (!g_gyro_handle_count) return mode;
-    // A Joy-Con pair: the right one, or the left one when it is alone.
+    // A Joy-Con pair: [0] = left, [1] = right, as asked. With one sensor there
+    // is nothing to choose.
     int which = 0;
-    if (g_gyro_handle_count == 2)
-        which = (hidGetNpadDeviceType(HidNpadIdType_No1) & HidDeviceTypeBits_JoyRight) ? 1 : 0;
+    if (g_gyro_handle_count == 2) which = want_left ? 0 : 1;
     const HidSixAxisSensorHandle h = g_gyro_handles[which];
     HidSixAxisSensorState st[16];
     const size_t n = hidGetSixAxisSensorStates(h, st, 16);
@@ -1210,6 +1252,94 @@ static int gyro_cursor_delta(float* dx, float* dy) {
         g_gyro_trace_px[0] = g_gyro_trace_px[1] = 0.0f;
     }
     return mode;
+}
+
+// ─── Switch 2 mouse as a pointer source (FlashNX2 2.3.0) ──────────────────
+// libounce's native Switch 2 Nmouse service (`switch2/services/nmouse.h`):
+// Joy-Con pointer samples and a USB mouse, merged into one handle. The service
+// writes absolute coordinates in the range requested at init, so x/y map onto
+// the game's viewport; buttons are left/right click edges. The wheel has no
+// Flash event. No extra library or permission is needed (hid is already used).
+// If no mouse device exists nothing moves and the sticks/touch/gyro behave as
+// before; init is retried every two seconds in case one is connected later.
+static bool g_nmouse_available = false;
+static bool g_nmouse_logged = false;
+static u64 g_nmouse_retry_tick = 0;
+static HidNmouseHandle g_nmouse_handle = {0};
+static bool g_nmouse_have_handle = false;
+static u64 g_nmouse_last_sample = 0;
+static u32 g_nmouse_buttons = 0;
+
+static void nmouse_init() {
+    if (g_nmouse_available) return;
+    const u64 now = armGetSystemTick();
+    if (g_nmouse_retry_tick && armTicksToNs(now - g_nmouse_retry_tick) < 2000000000ull) return;
+    g_nmouse_retry_tick = now;
+    const Result rc = hidInitializeNmouse(NULL, 0, GAME_VIEWPORT_W, GAME_VIEWPORT_H,
+                                          HidNmousePointerType_Default);
+    if (R_FAILED(rc)) {
+        if (!g_nmouse_logged) {
+            std::printf("nmouse: service unavailable (rc=0x%x); sticks/touch/gyro only\n", (unsigned)rc);
+            std::fflush(stdout);
+            g_nmouse_logged = true;
+        }
+        return;
+    }
+    hidSetNmousePointerRanges(GAME_VIEWPORT_W, GAME_VIEWPORT_H);
+    hidSetMergedNmouseSourceTypes(HidNmouseType_JoyLeft | HidNmouseType_JoyRight
+                                  | HidNmouseType_StandardMouse);
+    g_nmouse_available = true;
+    std::printf("nmouse: Switch 2 pointer service ready\n");
+    std::fflush(stdout);
+}
+
+// Called once per game frame. Returns true when it placed the cursor; the
+// button edges are sent here as ordinary left/right mouse clicks, alongside
+// the keymap's clicks. Only fresh samples are used (newest first, deduped).
+static bool nmouse_cursor(float& cx, float& cy) {
+    nmouse_init();
+    if (!g_nmouse_available) return false;
+    if (!g_nmouse_have_handle) {
+        if (R_SUCCEEDED(hidGetMergedNmouseHandle(&g_nmouse_handle))) {
+            g_nmouse_have_handle = true;
+        } else {
+            s32 total = 0;
+            if (R_FAILED(hidGetAllNmouseHandles(&g_nmouse_handle, 1, &total)) || total == 0) return false;
+            g_nmouse_have_handle = true;
+        }
+        hidEnableNmousePointer(g_nmouse_handle, true);
+        hidSetNmousePointerRanges(GAME_VIEWPORT_W, GAME_VIEWPORT_H);
+        std::printf("nmouse: pointer handle acquired\n");
+        std::fflush(stdout);
+    }
+    HidNmouseState st[16];
+    size_t n = 0;
+    if (R_FAILED(hidGetNmouseStates(g_nmouse_handle, st, 16, &n)) || n == 0) return false;
+    if (st[0].sampling_number == g_nmouse_last_sample) return false;
+    // Oldest first so a click that went down and up within one frame keeps
+    // its order. The mask keeps the five output groups as HidMouseButton bits.
+    for (size_t i = n; i-- > 0;) {
+        const u32 b = st[i].buttons & (HidMouseButton_Left | HidMouseButton_Right);
+        const u32 down = b & ~g_nmouse_buttons;
+        const u32 up = (~b) & g_nmouse_buttons;
+        if (down & HidMouseButton_Left)   ruffle_handle_mouse_button(true);
+        if (up   & HidMouseButton_Left)   ruffle_handle_mouse_button(false);
+        if (down & HidMouseButton_Right)  ruffle_handle_mouse_right(true);
+        if (up   & HidMouseButton_Right)  ruffle_handle_mouse_right(false);
+        g_nmouse_buttons = b;
+    }
+    g_nmouse_last_sample = st[0].sampling_number;
+    // The service scales into [0,width-1] x [0,height-1]; use its own reported
+    // ranges (rather than assuming they are still ours) to get game pixels.
+    const float w = st[0].width > 0 ? (float)st[0].width : (float)GAME_VIEWPORT_W;
+    const float h = st[0].height > 0 ? (float)st[0].height : (float)GAME_VIEWPORT_H;
+    cx = (float)st[0].x * (float)GAME_VIEWPORT_W / w;
+    cy = (float)st[0].y * (float)GAME_VIEWPORT_H / h;
+    if (cx < 0) cx = 0;
+    if (cy < 0) cy = 0;
+    if (cx > GAME_VIEWPORT_W - 1) cx = GAME_VIEWPORT_W - 1;
+    if (cy > GAME_VIEWPORT_H - 1) cy = GAME_VIEWPORT_H - 1;
+    return true;
 }
 
 // The GLOBAL default (RÉGLAGES > VITESSE) back in force: its file, or x1.0
@@ -2898,7 +3028,7 @@ static void worker_entry(void* arg) {
                             g_p1_down_key[i] = SK_NONE;
                             if (key == SK_MOUSE_LEFT)       ruffle_handle_mouse_button(false);
                             else if (key == SK_MOUSE_RIGHT) ruffle_handle_mouse_right(false);
-                            else if (key != SK_KEYBOARD && key != SK_NONE) ruffle_handle_key(key, false);
+                            else if (key != SK_KEYBOARD && key != SK_GYRO_RECENTER && key != SK_NONE) ruffle_handle_key(key, false);
                         }
                     }
                 } else if (stick_cursor_click) {
@@ -2948,6 +3078,9 @@ static void worker_entry(void* arg) {
             // On the press only: the keyboard is a modal, and a release arriving
             // after it closed would queue a second one.
             else if (key == SK_KEYBOARD)  { if (down) ruffle_keyboard_request_manual(); }
+            // Press-only action: re-anchor the gyroscope's aim / level at the
+            // cursor. No key-up to send, and a release arriving later is muted.
+            else if (key == SK_GYRO_RECENTER) { if (down) gyro_recenter(); }
             else if (key != SK_NONE)        ruffle_handle_key(key, down);
         };
         for (size_t i = 0; i < BINDINGS_COUNT; ++i) {
@@ -2980,7 +3113,7 @@ static void worker_entry(void* arg) {
             // Mouse and keyboard pseudo-keys stay with player 1: one cursor, and
             // one modal that would suspend the game for every player.
             if (key != SK_NONE && key != SK_MOUSE_LEFT && key != SK_MOUSE_RIGHT
-                && key != SK_KEYBOARD) {
+                && key != SK_KEYBOARD && key != SK_GYRO_RECENTER) {
                 ruffle_handle_key(key, down);
             }
         };
@@ -3104,6 +3237,15 @@ static void worker_entry(void* arg) {
                     moved = true;
                 }
             }
+        }
+
+        // Switch 2 mouse (Joy-Con pointer / USB mouse, FlashNX2 2.3.0): like
+        // touch, it puts the cursor exactly where the pointer is; sticks and
+        // gyro carry on from there. Its buttons are click edges (see above).
+        if (nmouse_cursor(cursor_x, cursor_y)) {
+            moved = true;
+            g_aim_valid = false;
+            g_tilt_anchor_valid = false;
         }
 
         // Touch input — overrides stick position when active. We translate
@@ -3603,6 +3745,10 @@ int main(int argc, char** argv) {
     ruffle_log_cstr("teardown: network threads stopped\n");
     // And the trash's, after the file it is on; the rest waits for next time.
     swf_picker_trash_stop();
+
+    // Switch 2 pointer memory (v2.3.0): libounce frees the buffer it allocated
+    // in hidInitializeNmouse and unregisters our Nmouse session.
+    if (g_nmouse_available) hidFinalizeNmouse();
 
     // Logged before: nxlink's output goes through the sockets.
     ruffle_log_cstr("teardown: closing romfs and sockets\n");

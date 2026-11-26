@@ -141,9 +141,9 @@ fn log_tail() -> std::string::String {
 /// with each release so issues are attributable to a build.
 /// FlashNX2: its own version line, independent of upstream's. The in-app
 /// update check (rust/src/updater.rs) compares release tags against this, so
-/// FlashNX2 releases must be tagged v2.2.0, v2.2.1, ... (never a 2.1.0-x
+/// FlashNX2 releases must be tagged v2.3.0, v2.3.1, ... (never a 2.1.0-x
 /// suffix, which parses as 2.1.0 and would never read as newer).
-pub const APP_VERSION: &str = "2.2.0";
+pub const APP_VERSION: &str = "2.3.0";
 
 /// FlashNX2: the relay worker (`tools/bug-report-worker/`) is upstream's
 /// deployment — the fork has none, and reports must not land as issues on the

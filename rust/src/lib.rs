@@ -4045,6 +4045,14 @@ pub extern "C" fn ruffle_gyro_mode() -> c_int {
     keymap::GYRO_MODE.load(core::sync::atomic::Ordering::Relaxed) as c_int
 }
 
+/// Which Joy-Con of a pair drives the gyroscope (FlashNX2 2.3.0): 0 = right
+/// (the default), 1 = left. A global setting from RÉGLAGES > GYRO, read by the
+/// C++ loop every frame so it takes effect on the next one.
+#[no_mangle]
+pub extern "C" fn ruffle_gyro_side() -> c_int {
+    crate::loc::gyro_side() as c_int
+}
+
 // ── The pause's value rows, for C++ (see `pause_values`) ──────────────────
 //
 // C++ routes the pause and ÉCRAN, so it asks here to arm a row, step it, keep
@@ -4993,6 +5001,11 @@ pub(crate) const SK_CAPSLOCK: c_int = 90;
 // box it does not track leaves the player with no way in at all. Bound to a
 // button, this is that way in. `key_descriptor` returns None for it.
 pub(crate) const SK_KEYBOARD: c_int = 91;
+
+// FlashNX2 2.3.0: a press-only action that re-anchors the gyroscope's POINTER
+// aim / MARBLE level at the cursor. Not a Flash key; `key_descriptor` returns
+// None for it, and the C++ loop routes it to `gyro_recenter()`.
+pub(crate) const SK_GYRO_RECENTER: c_int = 92;
 
 fn key_descriptor(code: c_int) -> Option<KeyDescriptor> {
     let (physical, logical) = match code {

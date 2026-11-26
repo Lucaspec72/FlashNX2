@@ -59,14 +59,53 @@ with an installed original FlashNX:
   `"example"` placeholder, which makes them fail gracefully ("endpoint not
   configured" / feature-off toast). Deploy `tools/bug-report-worker/` for
   FlashNX2 and fill both URLs to enable.
-- **Version**: `bugreport::APP_VERSION` = "2.2.0" and nacp `APP_VERSION`
-  2.2.0. FlashNX2 releases must be tagged `v2.2.0`, `v2.2.1`, ... —
+- **Version**: `bugreport::APP_VERSION` = "2.3.0" and nacp `APP_VERSION`
+  2.3.0. FlashNX2 releases must be tagged `v2.3.0`, `v2.3.1`, ... —
   `parse_version` keeps only the numeric triple (a `2.1.0-x` suffix parses
   as 2.1.0 and would never read as newer than the running build).
 - **Attribution kept**: About by-line "Jonathan8520 · FlashNX2 port by
-  Lucaspec72", footer band "Jonathan8520 · FlashNX2 · v2.2.0", About
+  Lucaspec72", footer band "Jonathan8520 · FlashNX2 · v2.3.0", About
   source row → github.com/Lucaspec72/FlashNX2, bug link → .../FlashNX2/issues.
   Homebrew-menu author (NACP `APP_AUTHOR`) = "Lucaspec72".
+
+## Input additions in v2.3.0
+
+- **Switch 2 mouse pointer** (`cpp/src/main.cpp`): libounce's native Nmouse
+  service (`switch2/services/nmouse.h`, included by `switch.h` under
+  `__SWITCH2__`) is initialized once with NULL/0 so the library owns the
+  0xC000-byte sample memory and finalizes it on exit. Sources merged =
+  Joy-Con left + right + standard USB mouse; `hidGetMergedNmouseHandle`,
+  falling back to `hidGetAllNmouseHandles`, then
+  `hidGetNmouseStates` (newest first, deduped by `sampling_number`). The
+  service scales x/y into the range requested at init (= the 1280x720 game
+  viewport), so they go straight to `cursor_x/y`; the reported `width/height`
+  are used as the divisor in case the service changes them. Button bits 0/1
+  are `HidMouseButton_Left/Right`, tracked as down/up edges and sent through
+  the existing `ruffle_handle_mouse_button/right` FFI. Wheel is ignored —
+  Ruffle has no wheel event path. Init is retried every 2 s; with no pointer
+  device the sticks, touch and gyro are untouched. Verify on hardware that
+  enabling Joy-Con pointer controls is enough (no extra NPDM permission: the
+  .nro has none and the forwarder already uses `"service_access": ["*"]`).
+- **Gyro Joy-Con selection** (global `gyro_side` in `settings.json`, new
+  RÉGLAGES > GYRO row; FFI `ruffle_gyro_side`): 0 = right (upstream's default),
+  1 = left. For `NpadJoyDual` the pair's two IMU handles are [0]=left, [1]=right
+  and the setting picks one (the old code always picked right, or left when no
+  right device bit was set). A lone `NpadJoyLeft`/`NpadJoyRight` now gets an IMU
+  handle too; if player 1's pad is the other Joy-Con, player 2's style is
+  checked for the requested side. Handheld / Pro Controller ignore the setting.
+  The row's help says it has no effect with a single controller.
+- **Recenter gyro mapping**: upstream had no user-facing recenter (only
+  implicit anchors on stick/touch/gap). "Recenter gyro" is now a fifth pill in
+  the TOUCHES key picker, stored as the stable English name in keymaps and
+  resolved to `SK_GYRO_RECENTER = 92` (matching C++). It is press-only and
+  re-anchors in software: clears `g_aim_valid`, `g_tilt_anchor_valid`,
+  `g_down_valid/g_down_n` and forces a sample resync; POINTER re-aims at the
+  cursor on the next frame, MARBLE takes the current tilt as level after the
+  0.2 s settle. libounce has no hardware recenter call — the closest ones
+  (`hidResetSixAxisSensorFusionParameters`, `hidResetGyroscopeZeroDriftMode`)
+  reset *parameters*, not the aim, so they are deliberately not used.
+- Nine-language labels are standalone functions in `loc.rs` matching `Lang`,
+  so upstream's big `Strings` tables stay untouched.
 
 ## Build status log
 
