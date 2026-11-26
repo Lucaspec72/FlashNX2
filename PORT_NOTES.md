@@ -79,13 +79,16 @@ with an installed original FlashNX:
   `hidGetNmouseStates` (newest first, deduped by `sampling_number`). The
   service scales x/y into the range requested at init (= the 1280x720 game
   viewport), so they go straight to `cursor_x/y`; the reported `width/height`
-  are used as the divisor in case the service changes them. Button bits 0/1
-  are `HidMouseButton_Left/Right`, tracked as down/up edges and sent through
-  the existing `ruffle_handle_mouse_button/right` FFI. Wheel is ignored —
-  Ruffle has no wheel event path. Init is retried every 2 s; with no pointer
+  are used as the divisor in case the service changes them. Only a USB mouse's
+  button bits are clicks (read from `hidGetStandardMouseNmouseHandle` with its
+  own `sampling_number` dedupe): the Joy-Con button configs are zeroed at init
+  (selector 0 = group 0 = no button), so L/ZL and R/ZR stay the player's own
+  TOUCHES bindings and never double-click or re-place the cursor. Wheel is
+  ignored — Ruffle has no wheel event path. Init is retried every 2 s; with no pointer
   device the sticks, touch and gyro are untouched. A fresh sample with an
   UNCHANGED x/y never moves the cursor, so an idle pointer cannot undo stick /
-  d-pad / gyro motion. Verify on hardware that
+  d-pad / gyro motion. No button edge ever re-places the cursor. Verify on
+  hardware that
   enabling Joy-Con pointer controls is enough (no extra NPDM permission: the
   .nro has none and the forwarder already uses `"service_access": ["*"]`).
 - **Gyro Joy-Con selection** (global `gyro_side` in `settings.json`; FFI

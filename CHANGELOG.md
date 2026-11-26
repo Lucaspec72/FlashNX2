@@ -11,7 +11,8 @@ button of your choosing.
 ### Added
 
 - **Switch 2 mouse pointer**: libounce's native Nmouse service (Joy-Con pointer
-  and USB mice) moves the Flash cursor, with its left/right buttons as clicks.
+  and USB mice) moves the Flash cursor; a USB mouse's left/right buttons are
+  clicks, while Joy-Con triggers/shoulders remain your own keymap bindings.
   It works alongside the sticks, the touchscreen and the gyroscope; nothing
   changes on a console with no pointer device.
 - **Gyro Joy-Con choice** in the quick menu's TOUCHES/cursor page (and in

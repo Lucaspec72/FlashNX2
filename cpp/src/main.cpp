@@ -1261,8 +1261,9 @@ static int gyro_cursor_delta(float* dx, float* dy) {
 // libounce's native Switch 2 Nmouse service (`switch2/services/nmouse.h`):
 // Joy-Con pointer samples and a USB mouse, merged into one handle. The service
 // writes absolute coordinates in the range requested at init, so x/y map onto
-// the game's viewport; buttons are left/right click edges. The wheel has no
-// Flash event. No extra library or permission is needed (hid is already used).
+// the game's viewport; a USB mouse's buttons are the left/right click edges,
+// while Joy-Con buttons stay ordinary keymap bindings (their Nmouse button
+// config is cleared at init). The wheel has no Flash event. No extra library or permission is needed (hid is already used).
 // If no mouse device exists nothing moves and the sticks/touch/gyro behave as
 // before; init is retried every two seconds in case one is connected later.
 static bool g_nmouse_available = false;
@@ -1271,6 +1272,8 @@ static u64 g_nmouse_retry_tick = 0;
 static HidNmouseHandle g_nmouse_handle = {0};
 static bool g_nmouse_have_handle = false;
 static u64 g_nmouse_last_sample = 0;
+// Clicks come ONLY from a real USB mouse; Joy-Con buttons stay keymap-driven.
+static u64 g_nmouse_btn_sample = 0;
 static u32 g_nmouse_buttons = 0;
 // The pointer's last absolute position: a fresh sample with the SAME position
 // must not overwrite the sticks' or the gyroscope's cursor motion.
@@ -1295,8 +1298,18 @@ static void nmouse_init() {
     hidSetNmousePointerRanges(GAME_VIEWPORT_W, GAME_VIEWPORT_H);
     hidSetMergedNmouseSourceTypes(HidNmouseType_JoyLeft | HidNmouseType_JoyRight
                                   | HidNmouseType_StandardMouse);
+    // A Joy-Con's L/ZL or R/ZR map to mouse clicks BY DEFAULT in this service
+    // (header: group 1 = HidMouseButton_Left). We do not want that: the player
+    // binds those buttons to clicks in TOUCHES, and a trigger press must never
+    // move the cursor. Selector 0 = group 0 = no button; leave the standard
+    // mouse config alone so a real mouse keeps its own left/right clicks.
+    HidNmouseButtonConfigJoyLeftJcms joy_l = {};
+    HidNmouseButtonConfigJoyRightJcms joy_r = {};
+    const Result rl = hidSetNmouseButtonConfigJoyLeftJcms(&joy_l);
+    const Result rr = hidSetNmouseButtonConfigJoyRightJcms(&joy_r);
     g_nmouse_available = true;
-    std::printf("nmouse: Switch 2 pointer service ready\n");
+    std::printf("nmouse: Switch 2 pointer service ready; Joy-Con buttons off (rc=0x%x/0x%x)\n",
+                (unsigned)rl, (unsigned)rr);
     std::fflush(stdout);
 }
 
@@ -1323,29 +1336,41 @@ static bool nmouse_cursor(float& cx, float& cy) {
     size_t n = 0;
     if (R_FAILED(hidGetNmouseStates(g_nmouse_handle, st, 16, &n)) || n == 0) return false;
     if (st[0].sampling_number == g_nmouse_last_sample) return false;
-    // Oldest first so a click that went down and up within one frame keeps
-    // its order. The mask keeps the five output groups as HidMouseButton bits.
-    bool button_edge = false;
-    for (size_t i = n; i-- > 0;) {
-        const u32 b = st[i].buttons & (HidMouseButton_Left | HidMouseButton_Right);
-        const u32 down = b & ~g_nmouse_buttons;
-        const u32 up = (~b) & g_nmouse_buttons;
-        if (down & HidMouseButton_Left)   ruffle_handle_mouse_button(true);
-        if (up   & HidMouseButton_Left)   ruffle_handle_mouse_button(false);
-        if (down & HidMouseButton_Right)  ruffle_handle_mouse_right(true);
-        if (up   & HidMouseButton_Right)  ruffle_handle_mouse_right(false);
-        if (down || up) button_edge = true;
-        g_nmouse_buttons = b;
+    // Clicks come from a REAL USB mouse only. A Joy-Con's shoulder / trigger
+    // buttons are ordinary keymap buttons (TOUCHES): their Nmouse button config
+    // is zeroed at init, and an Nmouse button edge must NEVER put the cursor
+    // back at the pointer's old position.
+    HidNmouseHandle usb = {0};
+    if (R_SUCCEEDED(hidGetStandardMouseNmouseHandle(&usb))) {
+        HidNmouseState bs[16];
+        size_t bn = 0;
+        if (R_SUCCEEDED(hidGetNmouseStates(usb, bs, 16, &bn)) && bn
+            && bs[0].sampling_number != g_nmouse_btn_sample) {
+            // Oldest first so a click down+up within one frame keeps its order.
+            for (size_t i = bn; i-- > 0;) {
+                const u32 b = bs[i].buttons & (HidMouseButton_Left | HidMouseButton_Right);
+                const u32 down = b & ~g_nmouse_buttons;
+                const u32 up = (~b) & g_nmouse_buttons;
+                if (down & HidMouseButton_Left)   ruffle_handle_mouse_button(true);
+                if (up   & HidMouseButton_Left)   ruffle_handle_mouse_button(false);
+                if (down & HidMouseButton_Right)  ruffle_handle_mouse_right(true);
+                if (up   & HidMouseButton_Right)  ruffle_handle_mouse_right(false);
+                g_nmouse_buttons = b;
+            }
+            g_nmouse_btn_sample = bs[0].sampling_number;
+        }
+    } else {
+        g_nmouse_buttons = 0; // unplugged: no held button to release later
     }
     // The service emits samples even with a still pointer. Taking its absolute
     // position every frame would undo the sticks, the d-pad and the gyro, so
-    // only move the cursor when the pointer actually changed (or a button did).
+    // ONLY a real pointer move places the cursor — never a button edge.
     const bool pos_changed = !g_nmouse_have_pos
                           || st[0].x != g_nmouse_last_x || st[0].y != g_nmouse_last_y;
     g_nmouse_last_x = st[0].x;
     g_nmouse_last_y = st[0].y;
     g_nmouse_have_pos = true;
-    if (!pos_changed && !button_edge) return false;
+    if (!pos_changed) return false;
     g_nmouse_last_sample = st[0].sampling_number;
     // The service scales into [0,width-1] x [0,height-1]; use its own reported
     // ranges (rather than assuming they are still ours) to get game pixels.
