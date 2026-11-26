@@ -323,6 +323,7 @@ fn armed_next(s: &State, a: Armed, dir: i32) -> u16 {
         Screen::TouchesMenu { selection, .. } => {
             let n = match menu::TouchesRow::at(s.touches_can_revert, selection) {
                 Some(menu::TouchesRow::Speed) => CURSOR_X10.len(),
+                Some(menu::TouchesRow::GyroSide) => 2,
                 _ => keymap::GYRO_MODE_COUNT as usize,
             };
             armed_step(a.cur, n as u16, dir)
@@ -1774,6 +1775,9 @@ pub(crate) struct State {
     /// Same, for the gyroscope cursor row (#119), a `keymap::GYRO_*` mode;
     /// persisted in `<basename>.prefs`.
     touches_gyro: u8,
+    /// FlashNX2 2.3.0: the global gyro Joy-Con side shown on the TOUCHES page
+    /// of a game's options (also reachable from the in-game quick menu).
+    touches_gyro_side: u8,
     /// Snapshotted before/after diff lines for the open `ProfilePreview` (#20),
     /// each like "Up: Space -> W". Built by `run_open_preview_flow`.
     preview_rows: std::vec::Vec<std::string::String>,
@@ -2061,6 +2065,7 @@ static LIBRARY: Mutex<State> = Mutex::new(State {
     touches_cursor_idx: -1,
     touches_show_cursor: true,
     touches_gyro: keymap::GYRO_OFF,
+    touches_gyro_side: 0,
     preview_rows: std::vec::Vec::new(),
     active_profile_id: std::string::String::new(),
     share_is_update: false,
@@ -3993,6 +3998,13 @@ fn touch_part(s: &mut State, row: usize, part: usize) -> bool {
                     let mode = (part as u16).min(keymap::GYRO_MODE_COUNT as u16 - 1);
                     if mode != s.touches_gyro as u16 {
                         touches_write(s, game_idx, row, mode);
+                        crate::sfx::value_changed();
+                    }
+                }
+                Some(menu::TouchesRow::GyroSide) => {
+                    let side = (part as u16).min(1) as u8;
+                    if side != s.touches_gyro_side {
+                        touches_write(s, game_idx, row, side as u16);
                         crate::sfx::value_changed();
                     }
                 }
@@ -6914,6 +6926,7 @@ fn goto_touches_menu(s: &mut State, game_idx: usize, selection: usize) {
         .entries
         .get(game_idx)
         .map_or(keymap::GYRO_OFF, |e| keymap::gyro_mode_for(&e.basename));
+    s.touches_gyro_side = crate::loc::gyro_side();
     let row_count = menu::TouchesRow::count(s.touches_can_revert);
     s.screen = Screen::TouchesMenu { game_idx, selection: selection.min(row_count - 1) };
 }
@@ -6947,6 +6960,14 @@ fn touches_write(s: &mut State, game_idx: usize, selection: usize, v: u16) {
             let mode = v.min(keymap::GYRO_MODE_COUNT as u16 - 1) as u8;
             keymap::set_gyro_for(&basename, mode);
             s.touches_gyro = mode;
+        }
+        Some(menu::TouchesRow::GyroSide) => {
+            // Global setting, shared with the in-game quick menu: it is NOT a
+            // per-game pref, so no `.prefs` value is written here.
+            let side = v.min(1) as u8;
+            crate::loc::set_gyro_side(side);
+            crate::loc::save_current();
+            s.touches_gyro_side = side;
         }
         _ => {}
     }
@@ -7038,6 +7059,11 @@ fn handle_touches_menu_input(s: &mut State, button: &str, game_idx: usize, mut s
             }
             Some(TouchesRow::Gyro) => {
                 let v = s.touches_gyro as u16;
+                arm_here(s, v);
+                return;
+            }
+            Some(TouchesRow::GyroSide) => {
+                let v = s.touches_gyro_side as u16;
                 arm_here(s, v);
                 return;
             }

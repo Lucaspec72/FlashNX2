@@ -55,6 +55,8 @@ pub(crate) enum TouchesRow {
     Speed,
     ShowCursor,
     Gyro,
+    /// FlashNX2 2.3.0: which Joy-Con of a pair drives the gyroscope.
+    GyroSide,
 }
 
 impl TouchesRow {
@@ -69,6 +71,7 @@ impl TouchesRow {
             i if i == c => TouchesRow::Speed,
             i if i == c + 1 => TouchesRow::ShowCursor,
             i if i == c + 2 => TouchesRow::Gyro,
+            i if i == c + 3 => TouchesRow::GyroSide,
             _ => return None,
         })
     }
@@ -80,7 +83,7 @@ impl TouchesRow {
 
     /// How many rows the page has.
     pub(crate) fn count(can_revert: bool) -> usize {
-        Self::cursor_at(can_revert) + 3
+        Self::cursor_at(can_revert) + 4
     }
 }
 
@@ -395,11 +398,18 @@ pub fn touch_part(row: usize, part: usize) {
     s.screen = Screen::Menu { selection: row };
     drop(s);
     let changed = match what {
-        TouchesRow::Speed | TouchesRow::Gyro if part == SEG_PREV || part == SEG_NEXT => {
-            let v = if what == TouchesRow::Speed { PauseValue::CursorSpeed } else { PauseValue::Gyro };
+        TouchesRow::Speed | TouchesRow::Gyro | TouchesRow::GyroSide
+            if part == SEG_PREV || part == SEG_NEXT =>
+        {
+            let v = match what {
+                TouchesRow::Speed => PauseValue::CursorSpeed,
+                TouchesRow::Gyro => PauseValue::Gyro,
+                _ => PauseValue::GyroSide,
+            };
             pv::armed() == Some(v) && pv::step(if part == SEG_PREV { -1 } else { 1 }) > 0
         }
         TouchesRow::Gyro => pv::set(PauseValue::Gyro, part.min(u8::MAX as usize) as u8) > 0,
+        TouchesRow::GyroSide => pv::set(PauseValue::GyroSide, part.min(u8::MAX as usize) as u8) > 0,
         TouchesRow::ShowCursor => {
             pv::confirm();
             keymap::toggle_show_cursor();
@@ -941,6 +951,11 @@ fn handle_menu_input(s: &mut State, button: &str, mut selection: usize) {
                 // The gyroscope cursor (#119); the C++ loop follows the live
                 // value from the next frame.
                 pv::arm(PauseValue::Gyro);
+                choose(Sfx::Decide);
+            }
+            Some(TouchesRow::GyroSide) => {
+                // FlashNX2 2.3.0: right or left Joy-Con of a pair.
+                pv::arm(PauseValue::GyroSide);
                 choose(Sfx::Decide);
             }
             Some(TouchesRow::ShowCursor) => {
@@ -1814,6 +1829,8 @@ pub(crate) struct TouchesView {
     pub speed_own: bool,
     pub shown: bool,
     pub gyro: u8,
+    /// FlashNX2 2.3.0: right (0) or left (1) Joy-Con of a pair.
+    pub gyro_side: u8,
     pub can_revert: bool,
     pub has_backup: bool,
     /// The value row armed by A (the speed or the gyroscope), if any.
@@ -1848,6 +1865,7 @@ pub(crate) fn with_touches_view<R>(
         lc.gyro_pointer,
     ];
     let speed_armed = v.armed == Some(TouchesRow::Speed);
+    let gyro_side_opts = [crate::loc::gyro_side_label(0), crate::loc::gyro_side_label(1)];
     let mut rows = std::vec![
         // The gamepad, as on the Réglages row to the same editor: the
         // keyboard is the kit's sign for "A opens the Switch keyboard".
@@ -1873,6 +1891,9 @@ pub(crate) fn with_touches_view<R>(
         Row::new(Icon::Compass, lc.set_gyro)
             .choice(&gyro_opts, v.gyro as usize)
             .armed_if(v.armed == Some(TouchesRow::Gyro)),
+        Row::new(Icon::Gamepad, crate::loc::gyro_side_row_label())
+            .choice(&gyro_side_opts, v.gyro_side as usize)
+            .armed_if(v.armed == Some(TouchesRow::GyroSide)),
     ]);
     // The defaults a revert with no backup puts back are the player's own,
     // set in Réglages (`keymap::revert_target` reads them), not FlashNX's:
@@ -1891,6 +1912,7 @@ pub(crate) fn with_touches_view<R>(
             keymap::GYRO_POINTER => u.help_gyro_pointer,
             _ => u.help_gyro_off,
         },
+        TouchesRow::GyroSide => crate::loc::help_gyro_side(),
         TouchesRow::Revert if v.has_backup => u.help_revert,
         TouchesRow::Revert => revert_default_help.as_str(),
     };
@@ -1916,20 +1938,19 @@ pub(crate) fn with_touches_view<R>(
     sheet.kicker = Some(Icon::ChevronLeft);
     sheet.crumbs = crumbs;
     sheet.sections = &sections;
-    // 44 px: the two groups and all seven rows (the revert one included) fit
+    // 40 px: the two groups and all eight rows (the revert one included) fit
     // the page without scrolling, 394 px of the 402 a help box of four lines
     // leaves them (the longest German help, in game and in the launcher).
-    // At 48 it scrolled as soon as the revert row was there, and the
-    // scrollbar took 10 px from every row, enough to fold the gyroscope's
-    // choice in Spanish, Italian and Portuguese.
-    sheet.row_h = 44.0;
+    // The eighth row is the gyro Joy-Con choice added in v2.3.0; at 44 px the
+    // page began to scroll and the new row sat under the scrollbar.
+    sheet.row_h = 40.0;
     sheet.glide_key = GLIDE_KEY_TOUCHES_MENU;
     sheet.help = help;
     sheet.helps = &helps;
     sheet.hints = match row {
         _ if v.armed.is_some() => &hints_armed,
         Some(TouchesRow::Speed) if v.speed_own => &hints_speed_own,
-        Some(TouchesRow::Speed) | Some(TouchesRow::Gyro) => &hints_value,
+        Some(TouchesRow::Speed) | Some(TouchesRow::Gyro) | Some(TouchesRow::GyroSide) => &hints_value,
         Some(TouchesRow::ShowCursor) => &hints_switch,
         _ => &hints_open,
     };
@@ -1948,11 +1969,13 @@ pub(crate) fn with_touches_sheet<R>(
         speed_own: !pv::follows_default("VITESSE"),
         shown: keymap::show_cursor(),
         gyro: pv::current(PauseValue::Gyro),
+        gyro_side: pv::current(PauseValue::GyroSide),
         can_revert,
         has_backup,
         armed: match pv::armed() {
             Some(PauseValue::CursorSpeed) => Some(TouchesRow::Speed),
             Some(PauseValue::Gyro) => Some(TouchesRow::Gyro),
+            Some(PauseValue::GyroSide) => Some(TouchesRow::GyroSide),
             _ => None,
         },
     };

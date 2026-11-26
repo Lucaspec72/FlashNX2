@@ -83,12 +83,18 @@ with an installed original FlashNX:
   are `HidMouseButton_Left/Right`, tracked as down/up edges and sent through
   the existing `ruffle_handle_mouse_button/right` FFI. Wheel is ignored —
   Ruffle has no wheel event path. Init is retried every 2 s; with no pointer
-  device the sticks, touch and gyro are untouched. Verify on hardware that
+  device the sticks, touch and gyro are untouched. A fresh sample with an
+  UNCHANGED x/y never moves the cursor, so an idle pointer cannot undo stick /
+  d-pad / gyro motion. Verify on hardware that
   enabling Joy-Con pointer controls is enough (no extra NPDM permission: the
   .nro has none and the forwarder already uses `"service_access": ["*"]`).
-- **Gyro Joy-Con selection** (global `gyro_side` in `settings.json`, new
-  RÉGLAGES > GYRO row; FFI `ruffle_gyro_side`): 0 = right (upstream's default),
-  1 = left. For `NpadJoyDual` the pair's two IMU handles are [0]=left, [1]=right
+- **Gyro Joy-Con selection** (global `gyro_side` in `settings.json`; FFI
+  `ruffle_gyro_side`): 0 = right (upstream's default), 1 = left. The selector is
+  the last row of the shared **TOUCHES et curseur / CURSEUR** page — in-game
+  quick menu (pause) and a game's OPTIONS in the launcher — with the same
+  label/help as RÉGLAGES > GYRO, which also sets it. Two-way A-arm / Left-Right
+  / A rules, and direct taps on the two segments, all persist to settings.json.
+  For `NpadJoyDual` the pair's two IMU handles are [0]=left, [1]=right
   and the setting picks one (the old code always picked right, or left when no
   right device bit was set). A lone `NpadJoyLeft`/`NpadJoyRight` now gets an IMU
   handle too; if player 1's pad is the other Joy-Con, player 2's style is
@@ -98,11 +104,12 @@ with an installed original FlashNX:
   implicit anchors on stick/touch/gap). "Recenter gyro" is now a fifth pill in
   the TOUCHES key picker, stored as the stable English name in keymaps and
   resolved to `SK_GYRO_RECENTER = 92` (matching C++). It is press-only and
-  re-anchors in software: clears `g_aim_valid`, `g_tilt_anchor_valid`,
-  `g_down_valid/g_down_n` and forces a sample resync; POINTER re-aims at the
-  cursor on the next frame, MARBLE takes the current tilt as level after the
-  0.2 s settle. libounce has no hardware recenter call — the closest ones
-  (`hidResetSixAxisSensorFusionParameters`, `hidResetGyroscopeZeroDriftMode`)
+  **puts the cursor in the middle of the screen** (as a normal move, sent to
+  Rust through `ruffle_handle_mouse_move`), then clears `g_aim_valid`,
+  `g_tilt_anchor_valid`, `g_down_valid/g_down_n` and forces a sample resync;
+  the gyro block re-anchors POINTER's aim and MARBLE's level at the centre
+  after the 0.2 s settle. libounce has no hardware recenter call — the closest
+  ones (`hidResetSixAxisSensorFusionParameters`, `hidResetGyroscopeZeroDriftMode`)
   reset *parameters*, not the aim, so they are deliberately not used.
 - Nine-language labels are standalone functions in `loc.rs` matching `Lang`,
   so upstream's big `Strings` tables stay untouched.

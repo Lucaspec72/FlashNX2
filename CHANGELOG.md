@@ -14,11 +14,11 @@ button of your choosing.
   and USB mice) moves the Flash cursor, with its left/right buttons as clicks.
   It works alongside the sticks, the touchscreen and the gyroscope; nothing
   changes on a console with no pointer device.
-- **Gyro Joy-Con choice** in RÉGLAGES > GYRO: right (the default) or left.
-  Applies to a pair of Joy-Con and to a lone Joy-Con; handheld and Pro
-  Controller are unaffected.
-- **"Recenter gyro"** as a bindable action in TOUCHES: puts the aim (Pointer)
-  or the level (Marble) back where the cursor is.
+- **Gyro Joy-Con choice** in the quick menu's TOUCHES/cursor page (and in
+  RÉGLAGES > GYRO): right (the default) or left.
+- **"Recenter gyro"** as a bindable action in TOUCHES: puts the cursor in the
+  centre of the screen and re-anchors the aim (Pointer) or level (Marble)
+  there.
 
 ## v2.1.0 (2026-11-11)
 

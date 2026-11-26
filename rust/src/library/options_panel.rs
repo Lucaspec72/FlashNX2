@@ -818,11 +818,16 @@ fn draw_family_panels(
                         (Some(menu::TouchesRow::Gyro), Some(a)) => a.cur.min(u8::MAX as u16) as u8,
                         _ => s.touches_gyro,
                     };
+                    let gyro_side = match (armed_row, page_armed) {
+                        (Some(menu::TouchesRow::GyroSide), Some(a)) => a.cur.min(1) as u8,
+                        _ => s.touches_gyro_side,
+                    };
                     menu::TouchesView {
                         speed_idx,
                         speed_own: s.touches_cursor_idx >= 0,
                         shown: s.touches_show_cursor,
                         gyro,
+                        gyro_side,
                         can_revert: s.touches_can_revert,
                         has_backup: s.touches_has_backup,
                         armed: armed_row,

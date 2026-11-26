@@ -39,6 +39,8 @@ pub(crate) enum PauseValue {
     Filter,
     CursorSpeed,
     Gyro,
+    /// FlashNX2 2.3.0: right (0) or left (1) Joy-Con for the gyroscope.
+    GyroSide,
 }
 
 /// The overclock's settings in the order its row shows them.
@@ -55,6 +57,7 @@ impl PauseValue {
             PauseValue::Filter => crate::keymap::SCREEN_FILTER_COUNT,
             PauseValue::CursorSpeed => crate::loc::CURSOR_SPEED_X10.len() as u8,
             PauseValue::Gyro => crate::keymap::GYRO_MODE_COUNT,
+            PauseValue::GyroSide => 2,
         }
     }
 }
@@ -97,6 +100,7 @@ fn live(v: PauseValue) -> u8 {
         PauseValue::Filter => crate::backend::render::screen_filter(),
         PauseValue::CursorSpeed => unsafe { ruffle_cursor_speed_index() }.max(0) as u8,
         PauseValue::Gyro => crate::keymap::GYRO_MODE.load(core::sync::atomic::Ordering::Relaxed),
+        PauseValue::GyroSide => crate::loc::gyro_side(),
     };
     i.min(n - 1)
 }
@@ -155,6 +159,12 @@ fn apply(v: PauseValue, i: u8, pan: (i32, i32)) -> bool {
             crate::keymap::GYRO_MODE.store(i, core::sync::atomic::Ordering::Relaxed);
             true
         }
+        PauseValue::GyroSide => {
+            // Global, not a per-game pref: the C++ loop reads it through the
+            // FFI getter from the next frame.
+            crate::loc::set_gyro_side(i);
+            true
+        }
     }
 }
 
@@ -185,6 +195,10 @@ fn persist(v: PauseValue, i: u8, pan: (i32, i32)) {
             unsafe { ruffle_cursor_speed_set(i as c_int) };
         }
         PauseValue::Gyro => k::set_gyro(i),
+        PauseValue::GyroSide => {
+            crate::loc::set_gyro_side(i);
+            crate::loc::save_current();
+        }
     }
     forget_own();
 }

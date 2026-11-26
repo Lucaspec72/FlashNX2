@@ -964,8 +964,8 @@ static const char* app_file_path(const char* name) {
 // Moving the controller moves the cursor, on top of the sticks, in the mode the
 // game's TOUCHES panel picks (`ruffle_gyro_mode`). A stick or a touch moves the
 // cursor as usual and the gyroscope carries on from there. A button bound to
-// "Recenter gyro" in TOUCHES puts the aim / the level back where the cursor
-// sits. Sensor: the handheld console, a Pro Controller, either Joy-Con of a
+// "Recenter gyro" puts the cursor in the middle of the screen and re-anchors
+// the aim / the level there. Sensor: the handheld console, a Pro Controller, either Joy-Con of a
 // pair (RÉGLAGES > GYRO picks right or left), or a lone Joy-Con; every new
 // sample is used exactly once, with its own interval, so nothing depends on
 // the frame rate. 30 degrees cross the game's whole width. The per-game
@@ -1063,10 +1063,13 @@ static void gyro_stop() {
     g_tilt_anchor_valid = false;
 }
 
-// "Recenter gyro" (FlashNX2 2.3.0): the hardware has no recenter call, so put
-// the software anchors back where the cursor is. POINTER re-aims there on the
-// next frame, MARBLE takes the current tilt as level; the sample gap also
-// re-seeds gravity so a hand jolt at the press does not tip the board.
+// "Recenter gyro" (FlashNX2 2.3.0): the hardware has no recenter call. Put the
+// cursor in the middle of the screen (the loop does that when this flag is
+// set), then drop the anchors so the gyro block re-anchors POINTER's aim and
+// MARBLE's level there; the sample gap also re-seeds gravity, so a hand jolt
+// at the press does not tip the board.
+static bool g_gyro_recenter_pending = false;
+
 static void gyro_recenter() {
     g_aim_valid = false;
     g_tilt_anchor_valid = false;
@@ -1269,6 +1272,10 @@ static HidNmouseHandle g_nmouse_handle = {0};
 static bool g_nmouse_have_handle = false;
 static u64 g_nmouse_last_sample = 0;
 static u32 g_nmouse_buttons = 0;
+// The pointer's last absolute position: a fresh sample with the SAME position
+// must not overwrite the sticks' or the gyroscope's cursor motion.
+static bool g_nmouse_have_pos = false;
+static s32 g_nmouse_last_x = 0, g_nmouse_last_y = 0;
 
 static void nmouse_init() {
     if (g_nmouse_available) return;
@@ -1318,6 +1325,7 @@ static bool nmouse_cursor(float& cx, float& cy) {
     if (st[0].sampling_number == g_nmouse_last_sample) return false;
     // Oldest first so a click that went down and up within one frame keeps
     // its order. The mask keeps the five output groups as HidMouseButton bits.
+    bool button_edge = false;
     for (size_t i = n; i-- > 0;) {
         const u32 b = st[i].buttons & (HidMouseButton_Left | HidMouseButton_Right);
         const u32 down = b & ~g_nmouse_buttons;
@@ -1326,8 +1334,18 @@ static bool nmouse_cursor(float& cx, float& cy) {
         if (up   & HidMouseButton_Left)   ruffle_handle_mouse_button(false);
         if (down & HidMouseButton_Right)  ruffle_handle_mouse_right(true);
         if (up   & HidMouseButton_Right)  ruffle_handle_mouse_right(false);
+        if (down || up) button_edge = true;
         g_nmouse_buttons = b;
     }
+    // The service emits samples even with a still pointer. Taking its absolute
+    // position every frame would undo the sticks, the d-pad and the gyro, so
+    // only move the cursor when the pointer actually changed (or a button did).
+    const bool pos_changed = !g_nmouse_have_pos
+                          || st[0].x != g_nmouse_last_x || st[0].y != g_nmouse_last_y;
+    g_nmouse_last_x = st[0].x;
+    g_nmouse_last_y = st[0].y;
+    g_nmouse_have_pos = true;
+    if (!pos_changed && !button_edge) return false;
     g_nmouse_last_sample = st[0].sampling_number;
     // The service scales into [0,width-1] x [0,height-1]; use its own reported
     // ranges (rather than assuming they are still ours) to get game pixels.
@@ -3080,7 +3098,7 @@ static void worker_entry(void* arg) {
             else if (key == SK_KEYBOARD)  { if (down) ruffle_keyboard_request_manual(); }
             // Press-only action: re-anchor the gyroscope's aim / level at the
             // cursor. No key-up to send, and a release arriving later is muted.
-            else if (key == SK_GYRO_RECENTER) { if (down) gyro_recenter(); }
+            else if (key == SK_GYRO_RECENTER) { if (down) g_gyro_recenter_pending = true; }
             else if (key != SK_NONE)        ruffle_handle_key(key, down);
         };
         for (size_t i = 0; i < BINDINGS_COUNT; ++i) {
@@ -3185,6 +3203,18 @@ static void worker_entry(void* arg) {
                 cursor_y -= (lsy / STICK_MAX) * g_cursor_speed;
                 moved = true;
             }
+        }
+
+        // A "Recenter gyro" press (v2.3.0) moves the cursor to the middle of the
+        // screen and drops the anchors; the gyro block below re-anchors there.
+        // Done here, where the loop's cursor lives, so the new position is
+        // sent to Rust like any other move.
+        if (g_gyro_recenter_pending) {
+            g_gyro_recenter_pending = false;
+            cursor_x = GAME_VIEWPORT_W * 0.5f;
+            cursor_y = GAME_VIEWPORT_H * 0.5f;
+            moved = true;
+            gyro_recenter();
         }
 
         // Gyroscope (#119), in the game's mode, on top of the sticks.
